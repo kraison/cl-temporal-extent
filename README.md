@@ -115,9 +115,12 @@ Tests:
 
 ## Status
 
-Version 0.1.0. The code is not new — it has been in production use inside
-vivace-graph, and arrives here with its 922-check suite intact. What is new
-is that it no longer requires a graph database to use.
+Version 0.4.0. The code is not new — it has been in production use inside
+vivace-graph, and arrived here at 0.1.0 with its 922-check suite intact.
+What is new is that it no longer requires a graph database to use.
+
+`docs/architecture.md` has two figures: how values flow through the
+modules, and the three structures.
 
 One name is historical and deliberately kept: the root condition is
 `spacetime-error`, named for the subsystem this came from. Renaming it would
