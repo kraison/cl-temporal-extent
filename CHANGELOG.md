@@ -9,6 +9,21 @@ not cut a release yet.
 
 ### Added
 
+- **`extent-union`** (#8): `(extent-union a b &key (gap-nsec 0) precision
+  semantics standing) => extent or NIL`, the mirror of
+  `extent-intersection`: the smallest extent covering both arguments
+  when they touch, NIL when they do not. Intervals are closed, so meeting
+  intervals share their boundary instant and come back as one extent. A
+  `:gap-nsec` tolerance merges a pair separated by at most that many
+  nanoseconds -- for stores whose convention ends one value a granule
+  before the next begins -- measured exactly in integer nanoseconds,
+  never through floats. An unknown end stays unknown: the result's end
+  is `(unknown-bound)`, the form an open extent already has, rather than
+  the range intersection's end would become. PRECISION defaults to the
+  coarser of the two inputs', SEMANTICS and STANDING to the first
+  argument's. System version bumped to 0.4.0 so a consumer can declare
+  the floor.
+
 - **`extent-intersection`** (#5): `(extent-intersection a b &key precision
   semantics standing) => extent or NIL`, the constructor
   `extents-intersect-p` implied but never provided. NIL when the pair is

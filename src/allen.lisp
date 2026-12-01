@@ -304,3 +304,120 @@ latest."
                ;; Unreachable past the disjointness test; ECASE keeps
                ;; that claim honest rather than returning junk.
                (:> nil)))))))
+
+;;; Union -- the smallest extent covering two extents.
+
+(defun %earlier-start (a b)
+  "The earlier of two START bounds, coordinate-wise: the earlier earliest
+(an :UNBOUNDED earliest is -inf, so it wins) and the earlier latest (an
+:UNBOUNDED latest is +inf, so the other wins)."
+  (flet ((earlier-earliest (x y)
+           (cond ((or (eq x :unbounded) (eq y :unbounded)) :unbounded)
+                 ((local-time:timestamp< x y) x)
+                 (t y)))
+         (earlier-latest (x y)
+           (cond ((eq x :unbounded) y)
+                 ((eq y :unbounded) x)
+                 ((local-time:timestamp< x y) x)
+                 (t y))))
+    (%make-bound (earlier-earliest (bound-earliest a) (bound-earliest b))
+                 (earlier-latest (bound-latest a) (bound-latest b)))))
+
+(defun %later-end (a b)
+  "The mirror of %EARLIER-START for END bounds: the later earliest (an
+:UNBOUNDED earliest is -inf, so the other wins) and the later latest (an
+:UNBOUNDED latest is +inf, so it wins)."
+  (flet ((later-earliest (x y)
+           (cond ((eq x :unbounded) y)
+                 ((eq y :unbounded) x)
+                 ((local-time:timestamp< x y) y)
+                 (t x)))
+         (later-latest (x y)
+           (cond ((or (eq x :unbounded) (eq y :unbounded)) :unbounded)
+                 ((local-time:timestamp< x y) y)
+                 (t x))))
+    (%make-bound (later-earliest (bound-earliest a) (bound-earliest b))
+                 (later-latest (bound-latest a) (bound-latest b)))))
+
+(defun %timestamp-gap-nsec (earlier later)
+  "The nanoseconds from EARLIER to LATER, exactly, as an integer: a
+LOCAL-TIME timestamp carries DAY, SEC and NSEC, so no float is involved."
+  (let* ((days (- (local-time:day-of later) (local-time:day-of earlier)))
+         (secs (+ (* days 86400)
+                  (- (local-time:sec-of later) (local-time:sec-of earlier))))
+         (nsec (- (local-time:nsec-of later) (local-time:nsec-of earlier))))
+    (+ (* secs 1000000000) nsec)))
+
+(defun %disjoint-gap-nsec (a b)
+  "The nanoseconds from the earlier extent's effective end to the later
+one's effective start, when EXTENTS-DISJOINT-P has already ordered them;
+the other direction is negative, so the non-negative one is the answer.
+NIL when either timestamp is :UNBOUNDED, which disjointness rules out."
+  (flet ((between (e s)
+           (let ((end (bound-latest (%effective-end e)))
+                 (start (bound-earliest (%effective-start s))))
+             (and (not (eq end :unbounded))
+                  (not (eq start :unbounded))
+                  (%timestamp-gap-nsec end start)))))
+    (let ((gap (between a b)))
+      (if (and gap (not (minusp gap)))
+          gap
+          (between b a)))))
+
+(defun %bounds-equal-p (x y)
+  "True when bounds X and Y pin the same range: each coordinate either
+both :UNBOUNDED or TIMESTAMP=."
+  (flet ((same (p q)
+           (if (or (eq p :unbounded) (eq q :unbounded))
+               (and (eq p :unbounded) (eq q :unbounded))
+               (local-time:timestamp= p q))))
+    (and (same (bound-earliest x) (bound-earliest y))
+         (same (bound-latest x) (bound-latest y)))))
+
+(defun extent-union (a b &key (gap-nsec 0) precision semantics standing)
+  "The smallest extent covering A and B, or NIL when they lie apart.
+Closed-interval semantics: meeting intervals share their boundary instant
+and are one extent.  GAP-NSEC is the greatest separation still merged --
+for stores whose convention ends one value a granule before the next
+begins -- measured exactly in integer nanoseconds (default 0).  An
+unknown end in either argument stays unknown: the result's end is
+(UNKNOWN-BOUND), the form an open extent already has.  PRECISION defaults
+to the coarser of the two, SEMANTICS and STANDING to A's.  Signals
+TYPE-ERROR on a non-extent or a negative GAP-NSEC."
+  (check-type a temporal-extent)
+  (check-type b temporal-extent)
+  (check-type gap-nsec (integer 0))
+  (let ((precision (or precision
+                       (%coarser-precision (extent-precision a)
+                                           (extent-precision b))))
+        (semantics (or semantics (extent-semantics a)))
+        (standing (or standing (extent-standing a))))
+    (when (and (extent-instant-p a) (extent-instant-p b)
+               (%bounds-equal-p (extent-start a) (extent-start b)))
+      (return-from extent-union
+        (make-instant (extent-start a) :precision precision
+                                      :semantics semantics
+                                      :standing standing)))
+    (when (extents-disjoint-p a b)
+      (let ((gap (%disjoint-gap-nsec a b)))
+        (when (or (null gap) (> gap gap-nsec))
+          (return-from extent-union nil))))
+    (let ((start (%earlier-start (%effective-start a) (%effective-start b)))
+          (end (%later-end (%effective-end a) (%effective-end b))))
+      ;; An unknown END stays unknown.  Test the RAW end: %EFFECTIVE-END
+      ;; raises an unknown end's earliest and so is never BOUND-UNKNOWN-P.
+      (when (or (bound-unknown-p (extent-end a))
+                (bound-unknown-p (extent-end b)))
+        (return-from extent-union
+          (make-interval start (unknown-bound) :precision precision
+                                               :semantics semantics
+                                               :standing standing)))
+      (multiple-value-bind (start end) (%normalize-bounds start end)
+        (ecase (bound-compare start end)
+          (:= (make-instant start :precision precision :semantics semantics
+                                  :standing standing))
+          ((:< :ambiguous)
+           (make-interval start end :precision precision :semantics semantics
+                                    :standing standing))
+          ;; Unreachable past %NORMALIZE-BOUNDS; ECASE keeps it honest.
+          (:> nil))))))

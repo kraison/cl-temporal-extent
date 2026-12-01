@@ -79,6 +79,13 @@ boundary instant, a point narrows to where it can lie in the other extent,
 fuzzy bounds combine coordinate-wise. Standing and semantics default to the
 first argument's; the library does not decide what an intersection *means*.
 
+**`extent-union`** is its mirror: the smallest extent covering two extents
+when they touch, or NIL when they do not. Intervals are closed, so meeting
+intervals share their boundary instant and are one extent. Its `gap-nsec`
+option absorbs a separation of up to that many nanoseconds, for stores whose
+convention ends one value a granule before the next begins. An unknown end
+stays unknown, as `[start, unknown)` — the form an open extent already has.
+
 ## Serialization
 
 `extent->sexp` produces a tree of keywords, integers and timestamps — plain

@@ -150,3 +150,35 @@ soundness test above would silently stop checking anything."
         (is-true (allen-definite-p ca cb)
                  "trial ~D: exact endpoints gave ~S" i
                  (temporal-relation-relations (allen-relations ca cb)))))))
+
+(test extent-union-is-symmetric-and-nil-exactly-when-disjoint
+  "A non-NIL union is the same extent in either order -- same kind, same
+four bound coordinates -- and a NIL union means the pair is certainly
+disjoint.  The default GAP-NSEC is 0, so only pairs that abut or overlap
+unite."
+  (let ((state (sb-ext:seed-random-state *property-seed*)))
+    (flet ((same-coords-p (x y)
+             (flet ((same (p q)
+                      (if (or (eq p :unbounded) (eq q :unbounded))
+                          (and (eq p :unbounded) (eq q :unbounded))
+                          (timestamp= p q))))
+               (and (same (bound-earliest x) (bound-earliest y))
+                    (same (bound-latest x) (bound-latest y))))))
+      (dotimes (i *property-trials*)
+        (let* ((a (random-extent state))
+               (b (random-extent state))
+               (u (extent-union a b))
+               (v (extent-union b a)))
+          (if u
+              (progn
+                (is-true v "trial ~D: one order is NIL, the other is not" i)
+                (is (eq (extent-kind u) (extent-kind v))
+                    "trial ~D: kinds differ" i)
+                (is (same-coords-p (extent-start u) (extent-start v))
+                    "trial ~D: start bounds differ" i)
+                (is (same-coords-p (extent-end u) (extent-end v))
+                    "trial ~D: end bounds differ" i))
+              (progn
+                (is-false v "trial ~D: one order is NIL, the other is not" i)
+                (is-true (extents-disjoint-p a b)
+                         "trial ~D: NIL union of a non-disjoint pair" i))))))))

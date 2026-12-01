@@ -375,3 +375,140 @@ never signals and stays consistent with EXTENTS-DISJOINT-P."
   (let ((i (exact-interval (ts 2026 1 1) (ts 2026 1 2))))
     (signals type-error (extent-intersection nil i))
     (signals type-error (extent-intersection i nil))))
+
+;;; extent-union: the smallest extent covering both extents, or NIL.
+
+(test extent-union-of-overlapping-intervals-spans-both
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 3 31)))
+         (b (exact-interval (ts 2026 3 1) (ts 2026 6 30)))
+         (r (extent-union a b)))
+    (is-true r)
+    (is (eq :interval (extent-kind r)))
+    (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+    (is (timestamp= (ts 2026 6 30) (bound-latest (extent-end r))))
+    (let ((s (extent-union b a)))
+      (is (timestamp= (bound-earliest (extent-start r))
+                      (bound-earliest (extent-start s))))
+      (is (timestamp= (bound-latest (extent-end r))
+                      (bound-latest (extent-end s)))))))
+
+(test extent-union-of-a-contained-extent-is-the-container
+  (let* ((outer (exact-interval (ts 2026 1 1) (ts 2026 12 31)))
+         (inner (exact-interval (ts 2026 3 1) (ts 2026 3 31)))
+         (r (extent-union outer inner)))
+    (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+    (is (timestamp= (ts 2026 12 31) (bound-latest (extent-end r))))
+    (let ((s (extent-union inner outer)))
+      (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start s))))
+      (is (timestamp= (ts 2026 12 31) (bound-latest (extent-end s)))))))
+
+(test extent-union-of-meeting-intervals-is-one-interval
+  (let ((r (extent-union (exact-interval (ts 2026 1 1) (ts 2026 2 1))
+                         (exact-interval (ts 2026 2 1) (ts 2026 3 1)))))
+    (is (eq :interval (extent-kind r)))
+    (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+    (is (timestamp= (ts 2026 3 1) (bound-latest (extent-end r))))))
+
+(test extent-union-closes-a-one-nanosecond-gap-when-allowed
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 2 1)))
+        (b (exact-interval (ts 2026 2 1 0 0 0 1) (ts 2026 3 1))))
+    (is (null (extent-union a b)))
+    (is (null (extent-union b a)))
+    (dolist (r (list (extent-union a b :gap-nsec 1)
+                     (extent-union b a :gap-nsec 1)))
+      (is (eq :interval (extent-kind r)))
+      (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+      (is (timestamp= (ts 2026 3 1) (bound-latest (extent-end r)))))))
+
+(test extent-union-needs-gap-nsec-to-cover-the-separation
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 2 1)))
+        (b (exact-interval (ts 2026 2 1 0 0 0 2) (ts 2026 3 1))))
+    (is (null (extent-union a b :gap-nsec 1)))
+    (let ((r (extent-union a b :gap-nsec 2)))
+      (is (eq :interval (extent-kind r)))
+      (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+      (is (timestamp= (ts 2026 3 1) (bound-latest (extent-end r)))))))
+
+(test extent-union-of-far-apart-intervals-is-nil
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 1 31)))
+        (b (exact-interval (ts 2026 6 1) (ts 2026 6 30))))
+    (is (null (extent-union a b)))
+    (is (null (extent-union b a)))))
+
+(test extent-union-keeps-an-unknown-end-unknown
+  (let ((open (make-interval (exact-bound (ts 2026 1 1)) (unknown-bound)))
+        (closed (exact-interval (ts 2026 2 1) (ts 2026 4 1))))
+    (dolist (r (list (extent-union open closed)
+                     (extent-union closed open)))
+      (is (bound-unknown-p (extent-end r)))
+      (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+      (is (timestamp= (ts 2026 1 1) (bound-latest (extent-start r)))))))
+
+(test extent-union-of-an-open-interval-starting-later-is-nil
+  (let ((closed (exact-interval (ts 2026 1 1) (ts 2026 3 1)))
+        (open (make-interval (exact-bound (ts 2026 6 1)) (unknown-bound))))
+    (is (null (extent-union closed open)))
+    (is (null (extent-union open closed)))))
+
+(test extent-union-combines-fuzzy-bounds-coordinate-wise
+  "Starts take the earlier of each coordinate, ends the later."
+  (let* ((a (make-interval (make-bound (ts 2026 1 3) (ts 2026 1 10))
+                           (make-bound (ts 2026 3 1) (ts 2026 3 10))))
+         (b (make-interval (make-bound (ts 2026 1 1) (ts 2026 1 5))
+                           (make-bound (ts 2026 2 20) (ts 2026 3 5))))
+         (r (extent-union a b)))
+    (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+    (is (timestamp= (ts 2026 1 5) (bound-latest (extent-start r))))
+    (is (timestamp= (ts 2026 3 1) (bound-earliest (extent-end r))))
+    (is (timestamp= (ts 2026 3 10) (bound-latest (extent-end r))))))
+
+(test extent-union-of-equal-instants-is-an-instant
+  (let ((r (extent-union (make-instant (exact-bound (ts 2026 5 5)))
+                         (make-instant (exact-bound (ts 2026 5 5))))))
+    (is (extent-instant-p r))
+    (is (timestamp= (ts 2026 5 5) (bound-earliest (extent-start r))))
+    (is (timestamp= (ts 2026 5 5) (bound-latest (extent-end r))))))
+
+(test extent-union-of-instants-one-nanosecond-apart
+  (let ((a (make-instant (exact-bound (ts 2026 1 1 0 0 0 0))))
+        (b (make-instant (exact-bound (ts 2026 1 1 0 0 0 1)))))
+    (is (null (extent-union a b)))
+    (let ((r (extent-union a b :gap-nsec 1)))
+      (is (eq :interval (extent-kind r)))
+      (is (timestamp= (ts 2026 1 1 0 0 0 0)
+                      (bound-earliest (extent-start r))))
+      (is (timestamp= (ts 2026 1 1 0 0 0 1)
+                      (bound-latest (extent-end r)))))))
+
+(test extent-union-of-an-instant-inside-an-interval-is-the-interval
+  (let ((i (make-instant (exact-bound (ts 2026 1 10))))
+        (span (exact-interval (ts 2026 1 1) (ts 2026 1 31))))
+    (dolist (r (list (extent-union i span) (extent-union span i)))
+      (is (eq :interval (extent-kind r)))
+      (is (timestamp= (ts 2026 1 1) (bound-earliest (extent-start r))))
+      (is (timestamp= (ts 2026 1 31) (bound-latest (extent-end r)))))))
+
+(test extent-union-metadata-defaults-and-keywords
+  (let* ((a (make-interval (exact-bound (ts 2026 1 1))
+                           (exact-bound (ts 2026 3 1))
+                           :precision :day :semantics :validity
+                           :standing :observed))
+         (b (make-interval (exact-bound (ts 2026 2 1))
+                           (exact-bound (ts 2026 4 1))
+                           :precision :month :semantics :event
+                           :standing :asserted))
+         (r (extent-union a b))
+         (k (extent-union a b :semantics :transaction :standing :inferred
+                              :precision :second)))
+    ;; Defaults: A's semantics and standing, the coarser precision.
+    (is (eq :validity (extent-semantics r)))
+    (is (eq :observed (extent-standing r)))
+    (is (eq :month (extent-precision r)))
+    (is (eq :transaction (extent-semantics k)))
+    (is (eq :inferred (extent-standing k)))
+    (is (eq :second (extent-precision k)))))
+
+(test extent-union-rejects-a-non-extent
+  (let ((i (exact-interval (ts 2026 1 1) (ts 2026 1 2))))
+    (signals type-error (extent-union nil i))
+    (signals type-error (extent-union i nil))))
