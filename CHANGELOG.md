@@ -9,6 +9,15 @@ not cut a release yet.
 
 ### Added
 
+- **`extent-difference`** (#9): `(extent-difference a b &key (gap-nsec 0)
+  precision semantics standing) => list of extents`, the parts of A
+  outside B's envelope, in time order. Cuts use B's earliest start and
+  latest end; an unknown end in A stays unknown. The default keeps cut
+  points under closed-interval semantics; `:gap-nsec 1` excludes them.
+  Offsets use exact integer nanoseconds, never floats. PRECISION
+  defaults to the coarser input, SEMANTICS and STANDING to A's.
+  System version bumped to 0.5.0 so a consumer can declare the floor.
+
 - **`extent-union`** (#8): `(extent-union a b &key (gap-nsec 0) precision
   semantics standing) => extent or NIL`, the mirror of
   `extent-intersection`: the smallest extent covering both arguments

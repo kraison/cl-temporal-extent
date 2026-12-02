@@ -86,6 +86,13 @@ option absorbs a separation of up to that many nanoseconds, for stores whose
 convention ends one value a granule before the next begins. An unknown end
 stays unknown, as `[start, unknown)` — the form an open extent already has.
 
+**`extent-difference`** returns the parts of A outside B's envelope as a
+list of zero, one or two extents in time order. Fuzzy B bounds cut at its
+earliest start and latest end; an unknown end in A stays unknown.
+The default `gap-nsec` of 0 keeps the cut points, so the closed pieces
+still touch B. Use `:gap-nsec 1` to exclude them by one nanosecond.
+Precision defaults to the coarser input, semantics and standing to A's.
+
 ## Serialization
 
 `extent->sexp` produces a tree of keywords, integers and timestamps — plain
