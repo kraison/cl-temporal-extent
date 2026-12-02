@@ -512,3 +512,169 @@ never signals and stays consistent with EXTENTS-DISJOINT-P."
   (let ((i (exact-interval (ts 2026 1 1) (ts 2026 1 2))))
     (signals type-error (extent-union nil i))
     (signals type-error (extent-union i nil))))
+
+;;; extent-difference: remove the other extent's envelope.
+
+(defun check-piece-bounds (piece start end)
+  (is-true piece)
+  (when piece
+    (is (temporal-extent::%bounds-equal-p (extent-start piece) start))
+    (is (temporal-extent::%bounds-equal-p (extent-end piece) end))))
+
+(test difference-middle
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30)))
+        (b (exact-interval (ts 2026 3 1) (ts 2026 3 31))))
+    (dolist (gap '(0 1))
+      (let ((r (extent-difference a b :gap-nsec gap)))
+        (is (= 2 (length r)))
+        (check-piece-bounds
+         (first r) (extent-start a)
+         (exact-bound (timestamp- (ts 2026 3 1) gap :nsec)))
+        (check-piece-bounds
+         (second r) (exact-bound (timestamp+ (ts 2026 3 31) gap :nsec))
+         (extent-end a))))))
+
+(test difference-over-start
+  (let* ((a (exact-interval (ts 2026 2 1) (ts 2026 6 30)))
+         (b (exact-interval (ts 2026 1 1) (ts 2026 3 31)))
+         (r (extent-difference a b)))
+    (is (= 1 (length r)))
+    (check-piece-bounds (first r) (extent-end b) (extent-end a))))
+
+(test difference-over-end
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 3 31)))
+         (b (exact-interval (ts 2026 2 1) (ts 2026 6 30)))
+         (r (extent-difference a b)))
+    (is (= 1 (length r)))
+    (check-piece-bounds (first r) (extent-start a) (extent-start b))))
+
+(test difference-covered-and-self
+  (let ((a (exact-interval (ts 2026 3 1) (ts 2026 3 31)))
+        (b (exact-interval (ts 2026 1 1) (ts 2026 6 30))))
+    (is-false (extent-difference a b))
+    (is-false (extent-difference a a))))
+
+(test difference-disjoint
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 1 31)))
+         (b (exact-interval (ts 2026 3 1) (ts 2026 3 31)))
+         (r (extent-difference a b)))
+    (is (= 1 (length r)))
+    (check-piece-bounds (first r) (extent-start a) (extent-end a))))
+
+(test difference-open-a
+  (let* ((a (make-interval (exact-bound (ts 2026 1 1)) (unknown-bound)))
+         (b (exact-interval (ts 2026 3 1) (ts 2026 3 31)))
+         (r (extent-difference a b)))
+    (is (= 2 (length r)))
+    (check-piece-bounds (first r) (extent-start a) (extent-start b))
+    (check-piece-bounds (second r) (extent-end b) (unknown-bound))
+    (is-true (bound-unknown-p (extent-end (second r))))))
+
+(test difference-open-b
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30)))
+         (b (make-interval (exact-bound (ts 2026 3 1)) (unknown-bound)))
+         (r (extent-difference a b)))
+    (is (= 1 (length r)))
+    (check-piece-bounds (first r) (extent-start a) (extent-start b))))
+
+(test difference-unbounded-start-b
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30)))
+         (b (make-interval (make-bound :unbounded (ts 2026 3 1))
+                           (exact-bound (ts 2026 3 31))))
+         (r (extent-difference a b)))
+    (is (= 1 (length r)))
+    (check-piece-bounds (first r) (extent-end b) (extent-end a))))
+
+(test difference-fuzzy-b-envelope
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30)))
+         (b (make-interval (make-bound (ts 2026 3 1) (ts 2026 3 10))
+                           (make-bound (ts 2026 3 20) (ts 2026 3 31))))
+         (r (extent-difference a b)))
+    (is (= 2 (length r)))
+    (check-piece-bounds (first r) (extent-start a)
+                        (exact-bound (ts 2026 3 1)))
+    (check-piece-bounds (second r) (exact-bound (ts 2026 3 31))
+                        (extent-end a))))
+
+(test difference-keeps-fuzzy-start
+  (let* ((a (make-interval (make-bound (ts 2026 1 1) (ts 2026 1 10))
+                           (exact-bound (ts 2026 6 30))))
+         (b (exact-interval (ts 2026 3 1) (ts 2026 3 31)))
+         (r (extent-difference a b)))
+    (is (= 2 (length r)))
+    (check-piece-bounds (first r) (extent-start a) (extent-start b))))
+
+(test difference-equal-edges
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30))))
+    (let* ((b (exact-interval (ts 2026 1 1) (ts 2026 3 31)))
+           (r (extent-difference a b)))
+      (is (= 1 (length r)))
+      (check-piece-bounds (first r) (extent-end b) (extent-end a)))
+    (let* ((b (exact-interval (ts 2026 3 1) (ts 2026 6 30)))
+           (r (extent-difference a b)))
+      (is (= 1 (length r)))
+      (check-piece-bounds (first r) (extent-start a) (extent-start b)))))
+
+(test difference-gap-discards-reversed-piece
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 1 1 0 0 0 5)))
+        (b (exact-interval (ts 2026 1 1 0 0 0 3) (ts 2026 2 1))))
+    (is-false (extent-difference a b :gap-nsec 10))))
+
+(test difference-instants
+  (let* ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30)))
+         (p (make-instant (exact-bound (ts 2026 3 1))))
+         (q (make-instant (exact-bound (ts 2026 7 1))))
+         (r (extent-difference a p :gap-nsec 1))
+         (outside (extent-difference q a)))
+    (is-false (extent-difference p a))
+    (is (= 1 (length outside)))
+    (is-true (extent-instant-p (first outside)))
+    (check-piece-bounds (first outside) (extent-start q) (extent-end q))
+    (is (= 2 (length r)))
+    (check-piece-bounds
+     (first r) (extent-start a)
+     (exact-bound (timestamp- (ts 2026 3 1) 1 :nsec)))
+    (check-piece-bounds
+     (second r) (exact-bound (timestamp+ (ts 2026 3 1) 1 :nsec))
+     (extent-end a))))
+
+(test difference-rejects-invalid-inputs
+  (let ((a (exact-interval (ts 2026 1 1) (ts 2026 6 30))))
+    (signals type-error (extent-difference nil a))
+    (signals type-error (extent-difference a nil))
+    (dolist (gap '(-1 1/2 1.0 nil))
+      (signals type-error
+        (extent-difference a a :gap-nsec gap)))))
+
+(test difference-metadata
+  (let ((a (make-interval (exact-bound (ts 2026 1 1))
+                          (exact-bound (ts 2026 6 30))
+                          :precision :day :semantics :validity
+                          :standing :observed)))
+    (dolist (b (list
+                (make-interval (exact-bound (ts 2026 3 1))
+                               (exact-bound (ts 2026 3 31))
+                               :precision :month :standing :asserted)
+                (make-interval (exact-bound (ts 2026 7 1))
+                               (exact-bound (ts 2026 7 31))
+                               :precision :month :standing :asserted)))
+      (dolist (r (extent-difference a b))
+        (is (eq :month (extent-precision r)))
+        (is (eq :validity (extent-semantics r)))
+        (is (eq :observed (extent-standing r))))
+      (dolist (r (extent-difference
+                  a b :precision :second :semantics :transaction
+                  :standing :inferred))
+        (is (eq :second (extent-precision r)))
+        (is (eq :transaction (extent-semantics r)))
+        (is (eq :inferred (extent-standing r)))))))
+
+(test difference-normalises-to-an-instant
+  (let* ((a (make-interval (make-bound (ts 2026 1 1) (ts 2026 1 10))
+                           (exact-bound (ts 2026 6 30))))
+         (b (exact-interval (ts 2026 1 1 0 0 0 1) (ts 2026 7 1)))
+         (r (extent-difference a b :gap-nsec 1)))
+    (is (= 1 (length r)))
+    (is-true (extent-instant-p (first r)))
+    (check-piece-bounds (first r) (exact-bound (ts 2026 1 1))
+                        (exact-bound (ts 2026 1 1)))))

@@ -421,3 +421,66 @@ TYPE-ERROR on a non-extent or a negative GAP-NSEC."
                                     :standing standing))
           ;; Unreachable past %NORMALIZE-BOUNDS; ECASE keeps it honest.
           (:> nil))))))
+
+;;; Difference -- the parts of A outside B's envelope (#9).
+
+(defun extent-difference (a b &key (gap-nsec 0) precision semantics standing)
+  "Remove B's envelope from A, returning zero, one or two extents in time
+order. GAP-NSEC offsets each cut by that many integer nanoseconds.
+The default 0 keeps the cut points: closed pieces still touch B.
+PRECISION defaults to the coarser input, SEMANTICS and STANDING to A's.
+Signals TYPE-ERROR on non-extents or a GAP-NSEC that is not a
+non-negative integer."
+  (check-type a temporal-extent)
+  (check-type b temporal-extent)
+  (check-type gap-nsec (integer 0))
+  (let ((precision (or precision
+                       (%coarser-precision (extent-precision a)
+                                           (extent-precision b))))
+        (semantics (or semantics (extent-semantics a)))
+        (standing (or standing (extent-standing a))))
+    (labels ((construct (start end instant-p)
+               (if instant-p
+                   (make-instant start :precision precision
+                                       :semantics semantics
+                                       :standing standing)
+                   (make-interval start end :precision precision
+                                            :semantics semantics
+                                            :standing standing)))
+             (piece (start end)
+               (let ((se (bound-earliest start))
+                     (el (bound-latest end)))
+                 (unless (and (not (eq se :unbounded))
+                              (not (eq el :unbounded))
+                              (local-time:timestamp< el se))
+                   ;; Normalisation would erase the unknown-end marker.
+                   (if (bound-unknown-p end)
+                       (construct start end nil)
+                       (multiple-value-bind (start end)
+                           (%normalize-bounds start end)
+                         (construct start end
+                                    (eq := (bound-compare start end)))))))))
+      (when (extents-disjoint-p a b)
+        (return-from extent-difference
+          (list (construct (extent-start a) (extent-end a)
+                           (extent-instant-p a)))))
+      (when (extent-instant-p a)
+        (return-from extent-difference nil))
+      (let ((as (bound-earliest (%effective-start a)))
+            (ae (bound-latest (%effective-end a)))
+            (bs (bound-earliest (%effective-start b)))
+            (be (bound-latest (%effective-end b))))
+        (remove
+         nil
+         (list
+          (when (and (not (eq bs :unbounded))
+                     (or (eq as :unbounded)
+                         (local-time:timestamp< as bs)))
+            (piece (extent-start a)
+                   (exact-bound (local-time:timestamp- bs gap-nsec :nsec))))
+          (when (and (not (eq be :unbounded))
+                     (or (eq ae :unbounded)
+                         (local-time:timestamp< be ae)))
+            (piece (exact-bound
+                    (local-time:timestamp+ be gap-nsec :nsec))
+                   (extent-end a)))))))))
