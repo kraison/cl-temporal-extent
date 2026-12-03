@@ -4,7 +4,7 @@
   :description "Bounds, temporal extents, the Allen relations over imprecise
 time, and a vocabulary for how a fact came to be known."
   :author "Kevin Thomas Raison"
-  :license "MIT"
+  :license "MIT with an X11-style advertising clause; see LICENSE"
   :version "0.5.0"
   :depends-on ("local-time")
   :serial t
@@ -19,7 +19,7 @@ time, and a vocabulary for how a fact came to be known."
 
 (defsystem "cl-temporal-extent/tests"
   :description "Test suite for cl-temporal-extent."
-  :license "MIT"
+  :license "MIT with an X11-style advertising clause; see LICENSE"
   :depends-on ("cl-temporal-extent" "fiveam")
   :serial t
   :pathname "tests/"

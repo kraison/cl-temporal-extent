@@ -132,4 +132,6 @@ silently narrow every `handler-case` already written against it.
 
 ## License
 
-MIT. Copyright (c) 2026 Kevin Thomas Raison.
+MIT, with an X11-style clause: the copyright holder's name may not be
+used to promote the software without written permission. Copyright (c)
+2026 Kevin Thomas Raison. The full text is in `LICENSE`.

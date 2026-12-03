@@ -70,6 +70,12 @@ not cut a release yet.
 
 ### Changed
 
+- **The licence is stated as it is** (kraison/vivace-graph#526). The
+  `.asd` and the README said "MIT", but `LICENSE` has always added an
+  X11-style clause on promoting the software with the copyright
+  holder's name. Both now say so, and `LICENSE` opens with a standard
+  copyright line. The terms are unchanged.
+
 - **`sexp->extent` rejects more malformed input than it used to.** It now
   validates the sexp's shape before destructuring it, and every rejection
   is a `spacetime-error`. Three inputs that previously got through, or got
