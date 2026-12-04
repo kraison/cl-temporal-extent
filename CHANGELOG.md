@@ -2,10 +2,12 @@
 
 Notable changes to `cl-temporal-extent`. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this library
-follows [semantic versioning](https://semver.org/spec/v2.0.0.html) and has
-not cut a release yet.
+follows [semantic versioning](https://semver.org/spec/v2.0.0.html); each
+release is tagged `vX.Y.Z`.
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-04
 
 ### Added
 
@@ -68,6 +70,16 @@ not cut a release yet.
   that asks "what held at t" through the algebra (`extents-disjoint-p`,
   `claims-touching :at` in graph-db/spacetime) gets the corrected answer.
 
+- `sexp->extent` leaked raw errors on malformed input, so a caller reading
+  untrusted data could see a `program-error` from `destructuring-bind` (a
+  too-short sexp), a `type-error` from `length` (a dotted list), a
+  `case-failure` from `ecase` (a bad kind), or a `type-error` from
+  `(first s)` (a non-list bound) — none of them the documented condition.
+  The shape checks walk the list with a hard element cap rather than
+  calling `length`, so they terminate on a circular list too.
+  Found by cl-llm#13 unit 2, whose facet reader decodes extents straight
+  out of chunk metadata.
+
 ### Changed
 
 - **The licence is stated as it is** (kraison/vivace-graph#526). The
@@ -96,18 +108,6 @@ not cut a release yet.
   `invalid-bound` and a bad standing an `invalid-standing`, each keeping
   the diagnostics that flattening them into `invalid-extent` would lose.
   Callers narrowed to `invalid-extent` will miss those two.
-
-### Fixed
-
-- `sexp->extent` leaked raw errors on malformed input, so a caller reading
-  untrusted data could see a `program-error` from `destructuring-bind` (a
-  too-short sexp), a `type-error` from `length` (a dotted list), a
-  `case-failure` from `ecase` (a bad kind), or a `type-error` from
-  `(first s)` (a non-list bound) — none of them the documented condition.
-  The shape checks walk the list with a hard element cap rather than
-  calling `length`, so they terminate on a circular list too.
-  Found by cl-llm#13 unit 2, whose facet reader decodes extents straight
-  out of chunk metadata.
 
 ## 0.1.0
 
